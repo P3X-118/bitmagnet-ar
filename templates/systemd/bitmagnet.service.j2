@@ -1,0 +1,70 @@
+{#
+SPDX-FileCopyrightText: 2023 Slavi Pantaleev
+SPDX-FileCopyrightText: 2024 Nikita Chernyi
+SPDX-FileCopyrightText: 2025, 2026 Suguru Hirahara
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+#}
+
+[Unit]
+Description=bitmagnet ({{ bitmagnet_identifier }})
+{% for service in bitmagnet_systemd_required_services_list %}
+Requires={{ service }}
+After={{ service }}
+{% endfor %}
+{% for service in bitmagnet_systemd_wanted_services_list %}
+Wants={{ service }}
+{% endfor %}
+DefaultDependencies=no
+
+[Service]
+Type=simple
+Environment="HOME={{ devture_systemd_docker_base_systemd_unit_home_path }}"
+ExecStartPre=-{{ devture_systemd_docker_base_host_command_sh }} -c '{{ devture_systemd_docker_base_host_command_docker }} stop -t {{ devture_systemd_docker_base_container_stop_grace_time_seconds }} {{ bitmagnet_identifier }} 2>/dev/null || true'
+ExecStartPre=-{{ devture_systemd_docker_base_host_command_sh }} -c '{{ devture_systemd_docker_base_host_command_docker }} rm {{ bitmagnet_identifier }} 2>/dev/null || true'
+
+ExecStartPre={{ devture_systemd_docker_base_host_command_docker }} create \
+      --rm \
+      --name={{ bitmagnet_identifier }} \
+      --log-driver=none \
+      --user={{ bitmagnet_uid }}:{{ bitmagnet_gid }} \
+      --cap-drop=ALL \
+      --read-only \
+      --network={{ bitmagnet_container_network }} \
+      {% if bitmagnet_container_http_host_bind_port %}
+      -p {{ bitmagnet_container_http_host_bind_port }}:{{ bitmagnet_container_http_port }} \
+      {% endif %}
+      {% if bitmagnet_container_tcp_host_bind_port and not bitmagnet_container_labels_traefik_tcp_enabled %}
+      -p {{ bitmagnet_container_tcp_host_bind_port }}:{{ bitmagnet_container_tcp_port }} \
+      {% endif %}
+      {% if bitmagnet_container_udp_host_bind_port and not bitmagnet_container_labels_traefik_udp_enabled %}
+      -p {{ bitmagnet_container_udp_host_bind_port }}:{{ bitmagnet_container_udp_port }}/udp \
+      {% endif %}
+      --env-file={{ bitmagnet_base_path }}/env \
+      --label-file={{ bitmagnet_base_path }}/labels \
+      --mount type=bind,src={{ bitmagnet_data_path }},dst=/root/.config/bitmagnet \
+      {% for arg in bitmagnet_container_extra_arguments %}
+      {{ arg }} \
+      {% endfor %}
+      {{ bitmagnet_container_image_self_build_name if bitmagnet_container_image_self_build else bitmagnet_container_image }} \
+      worker \
+      run \
+      {% for arg in bitmagnet_config_workers_list %}
+      {{ arg }} \
+      {% endfor %}
+
+{% for network in bitmagnet_container_additional_networks %}
+ExecStartPre={{ devture_systemd_docker_base_host_command_docker }} network connect {{ network }} {{ bitmagnet_identifier }}
+{% endfor %}
+
+ExecStart={{ devture_systemd_docker_base_host_command_docker }} start --attach {{ bitmagnet_identifier }}
+
+ExecStop=-{{ devture_systemd_docker_base_host_command_sh }} -c '{{ devture_systemd_docker_base_host_command_docker }} stop -t {{ devture_systemd_docker_base_container_stop_grace_time_seconds }} {{ bitmagnet_identifier }} 2>/dev/null || true'
+ExecStop=-{{ devture_systemd_docker_base_host_command_sh }} -c '{{ devture_systemd_docker_base_host_command_docker }} rm {{ bitmagnet_identifier }} 2>/dev/null || true'
+
+Restart=always
+RestartSec=30
+SyslogIdentifier={{ bitmagnet_identifier }}
+
+[Install]
+WantedBy=multi-user.target

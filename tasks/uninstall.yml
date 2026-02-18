@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2023 Slavi Pantaleev
+# SPDX-FileCopyrightText: 2025, 2026 Suguru Hirahara
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+- name: Check existence of bitmagnet systemd service
+  ansible.builtin.stat:
+    path: "{{ devture_systemd_docker_base_systemd_path }}/{{ bitmagnet_identifier }}.service"
+  register: bitmagnet_service_stat
+
+- name: Uninstall bitmagnet systemd services and files
+  when: bitmagnet_service_stat.stat.exists | bool
+  block:
+    - name: Ensure bitmagnet systemd service is stopped
+      ansible.builtin.service:
+        name: "{{ bitmagnet_identifier }}"
+        state: stopped
+        enabled: false
+        daemon_reload: true
+
+    - name: Ensure bitmagnet systemd service does not exist
+      ansible.builtin.file:
+        path: "{{ devture_systemd_docker_base_systemd_path }}/{{ bitmagnet_identifier }}.service"
+        state: absent
+
+    - name: Ensure bitmagnet support files do not exist
+      ansible.builtin.file:
+        path: "{{ bitmagnet_base_path }}/{{ item }}"
+        state: absent
+      with_items:
+        - env
+        - labels
+
+    - name: Ensure bitmagnet image source files path does not exist
+      ansible.builtin.file:
+        path: "{{ bitmagnet_container_image_self_build_src_files_path }}"
+        state: absent
+
+    - name: Ensure bitmagnet local data path does not exist if empty
+      ansible.builtin.command:
+        cmd: "rmdir {{ bitmagnet_data_path }}"
+      register: bitmagnet_data_path_deletion_result
+      changed_when: bitmagnet_data_path_deletion_result.rc == 0
+      failed_when: false
+
+    - name: Ensure bitmagnet base path does not exist if empty
+      ansible.builtin.command:
+        cmd: "rmdir {{ bitmagnet_base_path }}"
+      register: bitmagnet_base_path_deletion_result
+      changed_when: bitmagnet_base_path_deletion_result.rc == 0
+      failed_when: false
+
+    - name: Ensure bitmagnet container network does not exist
+      when: bitmagnet_container_network_deletion_enabled
+      block:
+        - name: Ensure bitmagnet container network does not exist via community.docker.docker_network
+          when: devture_systemd_docker_base_container_network_creation_method == 'ansible-module'
+          community.docker.docker_network:
+            name: "{{ bitmagnet_container_network }}"
+            state: absent
+          register: bitmagnet_network_deletion_result
+
+        - name: Ensure bitmagnet container network does not exist via ansible.builtin.command
+          when: devture_systemd_docker_base_container_network_creation_method == 'command'
+          ansible.builtin.command:
+            cmd: >-
+              {{ devture_systemd_docker_base_host_command_docker }} network rm
+              {{ bitmagnet_container_network }}
+          register: bitmagnet_network_deletion_result
+          changed_when: bitmagnet_container_network in bitmagnet_network_deletion_result.stdout
+
+- name: Check existence of bitmagnet local data path
+  ansible.builtin.stat:
+    path: "{{ bitmagnet_data_path }}"
+  register: bitmagnet_data_path_stat
+
+# We just want to notify the user. Deleting data is too destructive.
+- name: Notify if bitmagnet local data remains
+  when: bitmagnet_data_path_stat.stat.exists | bool
+  ansible.builtin.set_fact:
+    devture_playbook_runtime_messages_list: |
+      {{
+        devture_playbook_runtime_messages_list | default([])
+        +
+        [
+          "Note: As the local bitmagnet instance has been removed, some old data remains in `" + bitmagnet_data_path + "`. Feel free to delete it."
+        ]
+      }}

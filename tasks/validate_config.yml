@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2023 Slavi Pantaleev
+# SPDX-FileCopyrightText: 2025, 2026 Suguru Hirahara
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+- name: Fail if required bitmagnet settings not defined
+  ansible.builtin.fail:
+    msg: >-
+      You need to define a required configuration setting (`{{ item }}`).
+  when: "item.when | bool and lookup('vars', item.name, default='') | string | length == 0"
+  with_items:
+    - { "name": "bitmagnet_uid", when: true }
+    - { "name": "bitmagnet_gid", when: true }
+    - { "name": "bitmagnet_hostname", when: true }
+    - { "name": "bitmagnet_path_prefix", when: true }
+    - { "name": "bitmagnet_container_network", when: true }
+    - { "name": "bitmagnet_container_labels_middleware_basic_auth_users", when: "{{ bitmagnet_container_labels_middleware_basic_auth_enabled }}"}
+    - { "name": "bitmagnet_database_hostname", when: true }
+    - { "name": "bitmagnet_database_password", when: true }
+
+- name: Run if Traefik is enabled
+  when: bitmagnet_container_labels_traefik_enabled | bool
+  block:
+    - name: Fail if Traefik settings required for bitmagnet are not defined
+      ansible.builtin.fail:
+        msg: >-
+          You need to define a required configuration setting (`{{ item }}`).
+      when: "lookup('vars', item, default='') | string | length == 0"
+      with_items:
+        - bitmagnet_container_labels_traefik_hostname
+        - bitmagnet_container_labels_traefik_path_prefix
+
+    # We ensure it doesn't end with a slash, because we handle both (slash and no-slash).
+    # Knowing that `bitmagnet_container_labels_traefik_path_prefix` does not end with a slash
+    # ensures we know how to set these routes up without having to do "does it end with a slash" checks elsewhere.
+    - name: Fail if bitmagnet_container_labels_traefik_path_prefix ends with a slash
+      ansible.builtin.fail:
+        msg: >-
+          bitmagnet_container_labels_traefik_path_prefix (`{{ bitmagnet_container_labels_traefik_path_prefix }}`) must either be `/` or not end with a slash (e.g. `/bitmagnet`).
+      when: "bitmagnet_container_labels_traefik_path_prefix != '/' and bitmagnet_container_labels_traefik_path_prefix[-1] == '/'"

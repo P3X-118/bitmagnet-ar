@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2023 Slavi Pantaleev
+# SPDX-FileCopyrightText: 2025, 2026 Suguru Hirahara
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+- name: Perform bitmagnet installation tasks
+  when: bitmagnet_enabled | bool
+  tags:
+    - setup-all
+    - setup-bitmagnet
+    - install-all
+    - install-bitmagnet
+  block:
+    - name: Validate bitmagnet configuration
+      ansible.builtin.include_tasks: "{{ role_path }}/tasks/validate_config.yml"
+    - name: Install bitmagnet
+      ansible.builtin.include_tasks: "{{ role_path }}/tasks/install.yml"
+
+- name: Perform bitmagnet uninstallation tasks
+  when: not bitmagnet_enabled | bool
+  tags:
+    - setup-all
+    - setup-bitmagnet
+  block:
+    - name: Uninstall bitmagnet
+      ansible.builtin.include_tasks: "{{ role_path }}/tasks/uninstall.yml"
